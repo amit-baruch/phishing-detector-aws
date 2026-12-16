@@ -1,0 +1,10 @@
+From: billing@service-portal.net
+Subject: Reminder regarding your bank profile
+
+Hello,
+
+Please act now to review your bank notification settings and update your password preferences before the monthly cycle closes.
+You can check your preferences here: https://account-security-update-portal-verify.example.net/settings
+
+Thanks,
+Support Team

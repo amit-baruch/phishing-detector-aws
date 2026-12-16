@@ -1,0 +1,24 @@
+# Virtual environment
+.venv/
+venv/
+
+# Python cache & build artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Local scan history / database files
+scans.db
+scan_history.json
+
+# Environment variables & local keys
+.env
+*.pem
+*.tfvars
+*.tfvars.json
+
+# Terraform local files & state (for Assignment 2)
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log

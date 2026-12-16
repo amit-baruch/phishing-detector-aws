@@ -1,0 +1,11 @@
+From: support@paypa1-security.com
+Subject: URGENT: Your account will be suspended within 24 hours
+Attachment: invoice_urgent.exe
+
+Hello customer,
+
+We noticed unusual activity on your account. Please verify your details immediately
+by clicking here: http://192.168.1.45/login or risk permanent suspension.
+
+Thank you,
+Support Team

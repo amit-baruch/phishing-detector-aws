@@ -1,0 +1,77 @@
+from __future__ import annotations
+
+import logging
+import os
+from flask import Flask, jsonify, render_template, request
+
+from inspector import analyze_email
+from storage import list_scans, save_scan
+
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+logger = logging.getLogger("phishing-app")
+
+app = Flask(__name__)
+
+
+@app.get("/health")
+def health():
+    return jsonify({"status": "ok"}), 200
+
+
+@app.get("/")
+def index():
+    history = list_scans(limit=15)
+    return render_template("index.html", result=None, history=history, error=None, raw_email="")
+
+
+@app.post("/scan")
+def scan():
+    uploaded_file = request.files.get("email_file")
+    pasted_text = (request.form.get("email_text") or "").strip()
+
+    source_name = "pasted_text"
+    raw_email = pasted_text
+
+    if uploaded_file and uploaded_file.filename:
+        source_name = uploaded_file.filename
+        raw_email = uploaded_file.read().decode("utf-8", errors="replace").strip()
+
+    if not raw_email:
+        history = list_scans(limit=15)
+        return (
+            render_template(
+                "index.html",
+                result=None,
+                history=history,
+                error="Please upload a text file or paste email content before scanning.",
+                raw_email="",
+            ),
+            400,
+        )
+
+    result = analyze_email(raw_email)
+    save_scan(source_name=source_name, result=result)
+    logger.info(
+        "Scanned source='%s' score=%s verdict='%s'",
+        source_name,
+        result["risk_score"],
+        result["verdict"],
+    )
+
+    history = list_scans(limit=15)
+    return render_template(
+        "index.html",
+        result=result,
+        history=history,
+        error=None,
+        raw_email=raw_email,
+    )
+
+
+if __name__ == "__main__":
+    port = int(os.getenv("PORT", "5000"))
+    app.run(host="0.0.0.0", port=port, debug=True)

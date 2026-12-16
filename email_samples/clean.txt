@@ -1,0 +1,11 @@
+From: maya.cohen@company-team.org
+Subject: Project sync notes for Thursday
+
+Hi team,
+
+Here are the notes from today's sprint planning meeting.
+We reviewed the timeline for next week's release and updated the task board.
+Let me know if you have any questions before Thursday's session.
+
+Best,
+Maya

@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Email Phishing Detector</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 940px;
+      margin: 32px auto;
+      padding: 0 16px;
+      background: #f4f6f9;
+      color: #1f2937;
+    }
+    h1 { margin-bottom: 20px; }
+    h2 { margin-top: 0; margin-bottom: 14px; font-size: 20px; }
+    h3 { margin-top: 18px; margin-bottom: 10px; font-size: 16px; }
+    .card {
+      background: #ffffff;
+      border: 1px solid #e5e7eb;
+      border-radius: 10px;
+      padding: 20px;
+      margin-bottom: 20px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    }
+    label {
+      display: block;
+      font-weight: bold;
+      margin-top: 12px;
+      margin-bottom: 6px;
+    }
+    textarea {
+      width: 100%;
+      min-height: 160px;
+      padding: 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-family: monospace;
+      font-size: 13px;
+    }
+    button {
+      margin-top: 14px;
+      padding: 10px 18px;
+      background: #1d4ed8;
+      color: #ffffff;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 15px;
+    }
+    button:hover { background: #1e40af; }
+    .error {
+      color: #991b1b;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      padding: 10px 14px;
+      border-radius: 6px;
+      margin-bottom: 14px;
+    }
+    .summary-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .meta-line {
+      color: #4b5563;
+      font-size: 14px;
+      margin: 6px 0;
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: bold;
+      letter-spacing: 0.3px;
+    }
+    .badge-high { color: #991b1b; background: #fee2e2; }
+    .badge-medium { color: #92400e; background: #fef3c7; }
+    .badge-low { color: #166534; background: #dcfce7; }
+    .findings-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .finding-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: #f9fafb;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      padding: 10px 14px;
+    }
+    .finding-main {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .category-tag {
+      background: #e0e7ff;
+      color: #1e3a8a;
+      font-size: 12px;
+      font-weight: bold;
+      padding: 3px 8px;
+      border-radius: 5px;
+      text-transform: uppercase;
+    }
+    .finding-msg { font-size: 14px; color: #111827; }
+    .points-pill {
+      white-space: nowrap;
+      font-size: 13px;
+      font-weight: bold;
+      color: #374151;
+      background: #e5e7eb;
+      padding: 4px 9px;
+      border-radius: 6px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 8px;
+    }
+    th, td {
+      text-align: left;
+      padding: 9px 10px;
+      border-bottom: 1px solid #e5e7eb;
+      font-size: 14px;
+    }
+    th {
+      background: #f9fafb;
+      color: #374151;
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+  <h1>Email Phishing Detector</h1>
+
+  <div class="card">
+    {% if error %}
+      <div class="error">{{ error }}</div>
+    {% endif %}
+    <form action="/scan" method="post" enctype="multipart/form-data">
+      <label for="email_file">Upload email text file (.txt / .eml)</label>
+      <input id="email_file" name="email_file" type="file" accept=".txt,.eml,text/plain" />
+
+      <label for="email_text">Or paste email content</label>
+      <textarea id="email_text" name="email_text" >{{ raw_email }}</textarea>
+
+      <button type="submit">Scan Email</button>
+    </form>
+  </div>
+
+  {% if result %}
+  <div class="card">
+    <h2>Scan Result</h2>
+
+    <div class="summary-row">
+      <strong>Verdict:</strong>
+      <span>{{ result.verdict }}</span>
+      {% if result.risk_level == "HIGH" %}
+        <span class="badge badge-high">HIGH</span>
+      {% elif result.risk_level == "MEDIUM" %}
+        <span class="badge badge-medium">MEDIUM</span>
+      {% else %}
+        <span class="badge badge-low">LOW</span>
+      {% endif %}
+    </div>
+
+    <p class="meta-line"><strong>Sender:</strong> {{ result.sender }} | <strong>Subject:</strong> {{ result.subject }}</p>
+
+    <h3>Detected Indicators</h3>
+    {% if result.findings %}
+      <ul class="findings-list">
+        {% for item in result.findings %}
+          <li class="finding-item">
+            <div class="finding-main">
+              <span class="category-tag">[{{ item.category }}]</span>
+              <span class="finding-msg">{{ item.message }}</span>
+            </div>
+            <span class="points-pill">+{{ item.points }} pts</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="meta-line">No phishing indicators detected.</p>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <div class="card">
+    <h2>Scan History</h2>
+    {% if history %}
+      <table>
+        <thead>
+          <tr>
+            <th>Time (UTC)</th>
+            <th>Source</th>
+            <th>Sender</th>
+            <th>Score</th>
+            <th>Verdict</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in history %}
+            <tr>
+              <td>{{ row.timestamp_utc[:19] }}</td>
+              <td>{{ row.source_name }}</td>
+              <td>{{ row.sender }}</td>
+              <td>{{ row.risk_score }}</td>
+              <td>{{ row.verdict }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="meta-line">No scans recorded yet.</p>
+    {% endif %}
+  </div>
+</body>
+</html>
