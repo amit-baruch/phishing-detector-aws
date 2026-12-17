@@ -27,7 +27,30 @@ def index():
     history = list_scans(limit=15)
     return render_template("index.html", result=None, history=history, error=None, raw_email="")
 
+@app.post("/api/scan")
+def api_scan():
+    data = request.get_json(silent=True) or {}
+    sender = data.get("sender") or ""
+    subject = data.get("subject") or ""
+    body = data.get("body") or ""
+    attachments = data.get("attachments") or []
 
+    att_line = f"Attachments: {', '.join(attachments)}\n" if attachments else ""
+    raw_email = f"From: {sender}\nSubject: {subject}\n{att_line}\n{body}".strip()
+
+    if not raw_email:
+        return jsonify({"error": "Empty email content"}), 400
+
+    result = analyze_email(raw_email)
+    save_scan(source_name="gmail_addon", result=result)
+
+    return jsonify({
+        "is_phishing": result.get("verdict") != "BENIGN",
+        "risk_score": result.get("risk_score", 0),
+        "verdict": result.get("verdict", "UNKNOWN"),
+        "indicators": result.get("indicators", [])
+    }), 200
+    
 @app.post("/scan")
 def scan():
     uploaded_file = request.files.get("email_file")

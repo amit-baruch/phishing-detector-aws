@@ -31,6 +31,6 @@ variable "db_password" {
 }
 
 variable "rds_security_group_id" {
-  description = "Security group ID of the RDS instance (sg-...)"
+  description = "Security group ID of the RDS instance 
   type        = string
 }

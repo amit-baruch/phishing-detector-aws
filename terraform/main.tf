@@ -105,7 +105,7 @@ resource "aws_iam_instance_profile" "ec2_profile" {
   role = aws_iam_role.ec2_role.name
 }
 
-# 4. CloudWatch Log Group ללוגים של האפליקציה
+# 4. CloudWatch Log Group
 resource "aws_cloudwatch_log_group" "app_logs" {
   name              = "/phishing-detector/app"
   retention_in_days = 7
