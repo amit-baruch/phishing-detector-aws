@@ -1,8 +1,8 @@
-# Email Phishing Detector — AWS High-Availability Deployment
+# Email Phishing Detector - AWS High-Availability Deployment
 
-A Flask-based **Email Phishing Detector** web application deployed on **AWS (`eu-north-1`)** using **Terraform**, designed for high availability, observability, security, and cost efficiency (within the $100 AWS Free Tier / assignment budget).
+A Flask-based **Email Phishing Detector** web application deployed on **AWS (`eu-north-1`)** using **Terraform**
 
-This repository fulfills both parts of the **Cloud Monitoring Engineer — Home Assignment**:
+This repository fulfills both parts of the Home Assignment:
 1. **Assignment 1:** Email Phishing Detector with a web UI for scanning emails and viewing scan history.
 2. **Assignment 2:** Highly available, monitored AWS infrastructure provisioned with Terraform.
 
@@ -10,16 +10,14 @@ This repository fulfills both parts of the **Cloud Monitoring Engineer — Home 
 
 ## Architecture Overview
 
-The system uses a two-tier, multi-AZ architecture:
-
 ```text
 User (Browser)
       │
       ▼
 Application Load Balancer (HTTP :80)
       │
-      ├──► EC2 Instance 1 (AZ-a) — Flask + Gunicorn (:5000)
-      └──► EC2 Instance 2 (AZ-b) — Flask + Gunicorn (:5000)
+      ├──► EC2 Instance 1 (AZ-a) - Flask + Gunicorn (:5000)
+      └──► EC2 Instance 2 (AZ-b) - Flask + Gunicorn (:5000)
                  │                        │
                  ▼                        ▼
       Amazon RDS (PostgreSQL)    Amazon CloudWatch Logs
@@ -129,52 +127,9 @@ The environment is monitored through **Amazon CloudWatch**:
 
 ---
 
-## Security, Permissions & Reliability Decisions
-
-1. **Closed SSH Port (22):** Direct SSH access is disabled. Troubleshooting and maintenance are done securely via **SSM Session Manager**.
-2. **Least-Privilege Network Access to RDS:** The RDS Security Group (`phishing-sg`) allows PostgreSQL inbound traffic (`5432`) strictly from the EC2 Security Group (`sg-0323e99d07f813343`) rather than `0.0.0.0/0`.
-3. **IAM Role on EC2:** Instances use an IAM Role and Instance Profile for CloudWatch Logs and SSM access instead of storing long-lived AWS credentials on disk.
-4. **High Availability:** Running two EC2 instances across distinct Availability Zones ensures that if one instance stops or fails, the ALB continues routing requests to the healthy instance.
-5. **Known Limitations & Future Improvements:**
-   * **HTTPS (TLS):** Traffic is currently served over HTTP (port `80`) because AWS Certificate Manager (ACM) requires a custom domain name (not an `elb.amazonaws.com` hostname). With a custom domain, an ACM certificate and port `443` listener can be added in minutes.
-   * **Secrets Management:** Database credentials are currently injected into `/etc/phishing-app.env` (`chmod 600`, `root:root`) via `user_data`. In a production environment, credentials should be fetched at runtime from **AWS Secrets Manager** or **SSM Parameter Store**.
-   * **Caching (Bonus):** Adding **Amazon ElastiCache (Redis)** could further reduce load on RDS for repeated scans and history lookups.
-
----
-
-## Troubleshooting Highlights (Lessons Learned)
-
-During deployment, several real-world issues were diagnosed and resolved:
-
-1. **IAM Deployment Permissions:**
-   * *Issue:* `terraform plan` failed with `UnauthorizedOperation` / missing permissions (`AmazonEC2FullAccess` was unavailable in the account).
-   * *Resolution:* Created a scoped custom inline IAM policy for Terraform covering only the required `ec2`, `elasticloadbalancing`, `iam`, and `logs` actions.
-2. **Broken Python Dependency in `user_data`:**
-   * *Issue:* EC2 instances remained `Unhealthy` in the Target Group; `/var/log/cloud-init-output.log` showed `pip3 install` failed on `ERROR: No matching distribution found for click==8.5.1`, halting the bootstrap script.
-   * *Resolution:* Updated `requirements.txt` in the repository and replaced the EC2 instances using `terraform apply -replace=...`.
-3. **RDS Database Name Mismatch:**
-   * *Issue:* `gunicorn` started but returned HTTP `500` on health checks due to `psycopg2.OperationalError` (`database "phishing-db" does not exist`).
-   * *Resolution:* Verified the actual database name in RDS was `phishing_db` (underscore instead of hyphen), updated `terraform.tfvars`, and re-provisioned the EC2 instances.
-4. **AWS Console SCP Restriction on VPC Lattice:**
-   * *Issue:* Viewing Target Groups in the Console triggered an `AccessDeniedException` on `vpc-lattice:ListTargetGroups` due to an organization-level Service Control Policy (SCP).
-   * *Resolution:* Validated health, availability, and failover directly via `EC2 -> Instances` and `CloudWatch` (`ApplicationELB` metrics and `/phishing-detector/app` logs).
-
----
-
-## Screenshots
-
-* `docs/screenshots/app_home.png` — Web UI served via the ALB URL
-* `docs/screenshots/scan_result.png` — Email scan result and risk scoring
-* `docs/screenshots/ec2_instances.png` — Two running EC2 instances in separate AZs
-* `docs/screenshots/rds_sg.png` — RDS status and inbound Security Group rules
-* `docs/screenshots/cloudwatch_logs.png` — `/phishing-detector/app` log streams
-* `docs/screenshots/cloudwatch_metrics.png` — ALB & EC2 metrics (`HealthyHostCount`, `CPUUtilization`, `RequestCount`)
-
----
-
 ## Cost Management & Cleanup
 
-To stay well within the **$100 budget**, small/inexpensive instance types were used. When you are done demonstrating or testing the environment, destroy all Terraform-managed resources:
+When you are done demonstrating or testing the environment, destroy all Terraform-managed resources:
 
 ```powershell
 cd terraform

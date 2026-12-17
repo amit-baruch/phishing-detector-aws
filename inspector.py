@@ -54,6 +54,43 @@ LOOKALIKE_MAP = str.maketrans(
     }
 )
 
+#---------------------------------------------- helper functions - START ----------------------------------------------
+
+def _is_ip_address(host: str) -> bool:
+    return bool(re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", host))
+
+
+def _build_finding(category: str, points: int, message: str) -> dict:
+    '''Builds a finding dictionary with the specified category, points, and message.'''
+    return {
+        "category": category,
+        "points": points,
+        "message": message,
+    }
+
+def _compute_verdict(risk_score: int) -> tuple[str, str]:    
+    '''Computes the verdict and risk level based on the risk score.'''
+    if risk_score >= 70:
+        risk_level = "HIGH"
+        verdict = "PHISHING"
+    elif risk_score >= 40:
+        risk_level = "MEDIUM"
+        verdict = "SUSPICIOUS"
+    else:
+        risk_level = "LOW"
+        verdict = "BENIGN"
+
+    return verdict, risk_level
+
+
+def _normalize_lookalikes(text: str) -> str:
+    '''Normalizes lookalike characters in the text to their standard equivalents for comparison purposes.'''
+    return text.translate(LOOKALIKE_MAP)
+
+#---------------------------------------------- helper functions - END ----------------------------------------------
+
+
+#---------------------------------------------- extract functions - START ----------------------------------------------
 
 def _extract_header_value(text: str, header_name: str) -> str:
     match = re.search(
@@ -79,40 +116,10 @@ def extract_attachment(text: str) -> str:
 def _extract_urls(text: str) -> list[str]:
     return re.findall(r"https?://[^\s<>\"']+", text, flags=re.IGNORECASE)
 
-
-def _is_ip_address(host: str) -> bool:
-    return bool(re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", host))
+#---------------------------------------------- extract functions - END ----------------------------------------------
 
 
-def _build_finding(category: str, points: int, message: str) -> dict:
-    return {
-        "category": category,
-        "points": points,
-        "message": message,
-    }
-
-
-def _compute_verdict(risk_score: int) -> tuple[str, str, bool]:
-    """Return (verdict, risk_level, is_phishing) based on risk_score (0-100)."""
-    if risk_score >= 70:
-        risk_level = "HIGH"
-        verdict = "PHISHING"
-        is_phishing = True
-    elif risk_score >= 40:
-        risk_level = "MEDIUM"
-        verdict = "SUSPICIOUS"
-        is_phishing = False
-    else:
-        risk_level = "LOW"
-        verdict = "BENIGN"
-        is_phishing = False
-
-    return verdict, risk_level, is_phishing
-
-
-def _normalize_lookalikes(text: str) -> str:
-    return text.translate(LOOKALIKE_MAP)
-
+#---------------------------------------------- check functions - START ----------------------------------------------
 
 def _check_sender(sender_header: str) -> tuple[int, list[dict]]:
     findings: list[dict] = []
@@ -153,7 +160,6 @@ def _check_sender(sender_header: str) -> tuple[int, list[dict]]:
             break
 
     return score, findings
-
 
 def _check_urls(text: str) -> tuple[int, list[dict]]:
     findings: list[dict] = []
@@ -240,8 +246,11 @@ def _check_attachments(attachment_header: str, text: str) -> tuple[int, list[dic
 
     return score, findings
 
+#---------------------------------------------- check functions - END ----------------------------------------------
+
 
 def analyze_email(raw_text: str) -> dict:
+    '''Analyzes the raw email text and returns a structured result including sender, subject, attachment, risk score, risk level, verdict, and findings.'''
     sender = extract_sender(raw_text)
     subject = extract_subject(raw_text)
     attachment = extract_attachment(raw_text)
@@ -261,7 +270,7 @@ def analyze_email(raw_text: str) -> dict:
         all_findings.extend(findings)
 
     risk_score = min(100, total_score)
-    verdict, risk_level, is_phishing = _compute_verdict(risk_score)
+    verdict, risk_level = _compute_verdict(risk_score)
 
     return {
         "sender": sender or "Unknown",
@@ -270,6 +279,5 @@ def analyze_email(raw_text: str) -> dict:
         "risk_score": risk_score,
         "risk_level": risk_level,
         "verdict": verdict,
-        "is_phishing": is_phishing,
         "findings": all_findings,
     }

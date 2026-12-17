@@ -7,7 +7,7 @@ from flask import Flask, jsonify, render_template, request
 from inspector import analyze_email
 from storage import list_scans, save_scan
 
-
+# Logging configuration that later allows gunicorn generate an organized log output, which is useful for debugging and monitoring the application.
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
@@ -16,41 +16,20 @@ logger = logging.getLogger("phishing-app")
 
 app = Flask(__name__)
 
+#---------------------------------------------- routes - START ----------------------------------------------
 
-@app.get("/health")
-def health():
-    return jsonify({"status": "ok"}), 200
-
-
+# Root route to render the main page
 @app.get("/")
 def index():
     history = list_scans(limit=15)
     return render_template("index.html", result=None, history=history, error=None, raw_email="")
 
-@app.post("/api/scan")
-def api_scan():
-    data = request.get_json(silent=True) or {}
-    sender = data.get("sender") or ""
-    subject = data.get("subject") or ""
-    body = data.get("body") or ""
-    attachments = data.get("attachments") or []
+# Health check route to verify the application is running
+@app.get("/health")
+def health():
+    return jsonify({"status": "ok"}), 200    
 
-    att_line = f"Attachments: {', '.join(attachments)}\n" if attachments else ""
-    raw_email = f"From: {sender}\nSubject: {subject}\n{att_line}\n{body}".strip()
-
-    if not raw_email:
-        return jsonify({"error": "Empty email content"}), 400
-
-    result = analyze_email(raw_email)
-    save_scan(source_name="gmail_addon", result=result)
-
-    return jsonify({
-        "is_phishing": result.get("verdict") != "BENIGN",
-        "risk_score": result.get("risk_score", 0),
-        "verdict": result.get("verdict", "UNKNOWN"),
-        "indicators": result.get("indicators", [])
-    }), 200
-    
+# Scan route to handle email scanning requests
 @app.post("/scan")
 def scan():
     uploaded_file = request.files.get("email_file")
@@ -93,6 +72,33 @@ def scan():
         error=None,
         raw_email=raw_email,
     )
+
+# API route to handle email scanning requests (via Gmail Add-on)
+@app.post("/api/scan")
+def api_scan():
+    data = request.get_json(silent=True) or {}
+    sender = data.get("sender") or ""
+    subject = data.get("subject") or ""
+    body = data.get("body") or ""
+    attachments = data.get("attachments") or []
+
+    att_line = f"Attachments: {', '.join(attachments)}\n" if attachments else ""
+    raw_email = f"From: {sender}\nSubject: {subject}\n{att_line}\n{body}".strip()
+
+    if not raw_email:
+        return jsonify({"error": "Empty email content"}), 400
+
+    result = analyze_email(raw_email)
+    save_scan(source_name="gmail_addon", result=result)
+
+    return jsonify({
+        "is_phishing": result.get("verdict") != "BENIGN",
+        "risk_score": result.get("risk_score", 0),
+        "verdict": result.get("verdict", "UNKNOWN"),
+        "indicators": result.get("indicators", [])
+    }), 200
+
+#---------------------------------------------- routes  - END ----------------------------------------------
 
 
 if __name__ == "__main__":

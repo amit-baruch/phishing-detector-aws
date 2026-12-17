@@ -1,8 +1,12 @@
-# 1. Default VPC, Subnets ותמונת Amazon Linux 2023 עדכנית ב-eu-north-1
+# ----------------------------------------------------------
+# ---------------------- Data Sources ----------------------
+
+# the configuration queries AWS dynamically during deployment
+
+#Locate the default VPC and its available subnets
 data "aws_vpc" "default" {
   default = true
 }
-
 data "aws_subnets" "default" {
   filter {
     name   = "vpc-id"
@@ -10,6 +14,7 @@ data "aws_subnets" "default" {
   }
 }
 
+# Automatically resolves the latest Amazon Linux 2023
 data "aws_ami" "al2023" {
   most_recent = true
   owners      = ["amazon"]
@@ -20,7 +25,12 @@ data "aws_ami" "al2023" {
   }
 }
 
-# 2. Security Groups (ALB -> EC2 -> RDS)
+# -----------------------------------------------------------
+# --------------------- Security Groups ---------------------
+
+# Traffic is restricted in layers so external exposure is kept to what is strictly necessary
+
+# Allows inbound HTTP (port 80) from 0.0.0.0/0 to the Application Load Balancer, with unrestricted outbound traffic
 resource "aws_security_group" "alb_sg" {
   name        = "phishing-alb-sg"
   description = "Allow HTTP inbound from internet to ALB"
@@ -42,6 +52,8 @@ resource "aws_security_group" "alb_sg" {
   }
 }
 
+# Allows inbound traffic on port 5000 (where Gunicorn/Flask listens) only from phishing-alb-sg, 
+# preventing direct public access to the EC2 instances and ensuring traffic flows through the ALB
 resource "aws_security_group" "ec2_sg" {
   name        = "phishing-ec2-sg"
   description = "Allow app traffic ONLY from ALB"
@@ -63,7 +75,7 @@ resource "aws_security_group" "ec2_sg" {
   }
 }
 
-# פתיחת פורט 5432 ב-Security Group של ה-RDS רק עבור מופעי ה-EC2
+# Adds an inbound rule to the RDS security group on port 5432 (PostgreSQL), allowing access only from phishing-ec2-sg
 resource "aws_security_group_rule" "rds_from_ec2" {
   type                     = "ingress"
   from_port                = 5432
@@ -74,7 +86,12 @@ resource "aws_security_group_rule" "rds_from_ec2" {
   description              = "Allow PostgreSQL from EC2 instances only"
 }
 
-# 3. IAM Role ו-Instance Profile למופעי ה-EC2 (CloudWatch Logs + SSM)
+# ---------------------------------------------------------
+# -------------- IAM Role and Instance Profile ------------
+
+# Instead of storing static AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY values on the instances, Terraform creates a dedicated EC2 role
+
+# Grants ec2.amazonaws.com permission to assume the role
 resource "aws_iam_role" "ec2_role" {
   name = "phishing-ec2-role"
 
@@ -90,28 +107,38 @@ resource "aws_iam_role" "ec2_role" {
   })
 }
 
+# allows the CloudWatch Agent to ship logs and metrics to CloudWatch
 resource "aws_iam_role_policy_attachment" "cloudwatch_agent" {
   role       = aws_iam_role.ec2_role.name
   policy_arn = "arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy"
 }
 
+# enables access via AWS SSM Session Manager without opening SSH
 resource "aws_iam_role_policy_attachment" "ssm_core" {
   role       = aws_iam_role.ec2_role.name
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
+# Wraps the IAM role in an instance profile attached to aws_instance.app
 resource "aws_iam_instance_profile" "ec2_profile" {
   name = "phishing-ec2-profile"
   role = aws_iam_role.ec2_role.name
 }
 
-# 4. CloudWatch Log Group
+# ----------------------------------------------------------
+# ------------------ CloudWatch Log Group ------------------
+
+# Creates the /phishing-detector/app log group with a 7-day retention period
+
 resource "aws_cloudwatch_log_group" "app_logs" {
   name              = "/phishing-detector/app"
   retention_in_days = 7
 }
 
-# 5. שני מופעי EC2 על שני Subnets/AZs שונים + user_data
+# -----------------------------------------------------------
+# --------------- EC2 Instances and user_data ---------------
+
+# Constructs the PostgreSQL connection string
 locals {
   database_url = "postgresql://${var.db_user}:${var.db_password}@${var.db_host}:5432/${var.db_name}"
 }

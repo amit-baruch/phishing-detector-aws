@@ -1,3 +1,5 @@
+# This file defines the core Terraform setup and connection to AWS:
+
 terraform {
   required_version = ">= 1.5.0"
 

@@ -1,3 +1,5 @@
+# This file defines which values are returned after terraform apply completes (and can also be queried with terraform output)
+
 output "alb_url" {
   description = "Application Load Balancer URL"
   value       = "http://${aws_lb.app_alb.dns_name}"

@@ -1,3 +1,6 @@
+# This file defines external parameters passed into the configuration 
+# (for example via terraform.tfvars or CLI flags) instead of hardcoding values inside the code
+
 variable "aws_region" {
   description = "AWS region"
   type        = string
