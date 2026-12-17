@@ -1,0 +1,235 @@
+# 1. Default VPC, Subnets ותמונת Amazon Linux 2023 עדכנית ב-eu-north-1
+data "aws_vpc" "default" {
+  default = true
+}
+
+data "aws_subnets" "default" {
+  filter {
+    name   = "vpc-id"
+    values = [data.aws_vpc.default.id]
+  }
+}
+
+data "aws_ami" "al2023" {
+  most_recent = true
+  owners      = ["amazon"]
+
+  filter {
+    name   = "name"
+    values = ["al2023-ami-2023*-x86_64"]
+  }
+}
+
+# 2. Security Groups (ALB -> EC2 -> RDS)
+resource "aws_security_group" "alb_sg" {
+  name        = "phishing-alb-sg"
+  description = "Allow HTTP inbound from internet to ALB"
+  vpc_id      = data.aws_vpc.default.id
+
+  ingress {
+    description = "HTTP from internet"
+    from_port   = 80
+    to_port     = 80
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+
+resource "aws_security_group" "ec2_sg" {
+  name        = "phishing-ec2-sg"
+  description = "Allow app traffic ONLY from ALB"
+  vpc_id      = data.aws_vpc.default.id
+
+  ingress {
+    description     = "Flask/Gunicorn from ALB only"
+    from_port       = 5000
+    to_port         = 5000
+    protocol        = "tcp"
+    security_groups = [aws_security_group.alb_sg.id]
+  }
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+
+# פתיחת פורט 5432 ב-Security Group של ה-RDS רק עבור מופעי ה-EC2
+resource "aws_security_group_rule" "rds_from_ec2" {
+  type                     = "ingress"
+  from_port                = 5432
+  to_port                  = 5432
+  protocol                 = "tcp"
+  security_group_id        = var.rds_security_group_id
+  source_security_group_id = aws_security_group.ec2_sg.id
+  description              = "Allow PostgreSQL from EC2 instances only"
+}
+
+# 3. IAM Role ו-Instance Profile למופעי ה-EC2 (CloudWatch Logs + SSM)
+resource "aws_iam_role" "ec2_role" {
+  name = "phishing-ec2-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Action = "sts:AssumeRole"
+      Effect = "Allow"
+      Principal = {
+        Service = "ec2.amazonaws.com"
+      }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "cloudwatch_agent" {
+  role       = aws_iam_role.ec2_role.name
+  policy_arn = "arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy"
+}
+
+resource "aws_iam_role_policy_attachment" "ssm_core" {
+  role       = aws_iam_role.ec2_role.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_instance_profile" "ec2_profile" {
+  name = "phishing-ec2-profile"
+  role = aws_iam_role.ec2_role.name
+}
+
+# 4. CloudWatch Log Group ללוגים של האפליקציה
+resource "aws_cloudwatch_log_group" "app_logs" {
+  name              = "/phishing-detector/app"
+  retention_in_days = 7
+}
+
+# 5. שני מופעי EC2 על שני Subnets/AZs שונים + user_data
+locals {
+  database_url = "postgresql://${var.db_user}:${var.db_password}@${var.db_host}:5432/${var.db_name}"
+}
+
+resource "aws_instance" "app" {
+  count                       = 2
+  ami                         = data.aws_ami.al2023.id
+  instance_type               = "t3.micro"
+  subnet_id                   = data.aws_subnets.default.ids[count.index % length(data.aws_subnets.default.ids)]
+  vpc_security_group_ids      = [aws_security_group.ec2_sg.id]
+  iam_instance_profile        = aws_iam_instance_profile.ec2_profile.name
+  associate_public_ip_address = true
+
+  user_data = <<-EOF
+              #!/bin/bash
+              set -e
+
+              dnf update -y
+              dnf install -y git python3-pip amazon-cloudwatch-agent
+
+              mkdir -p /opt/phishing-app
+              git clone ${var.repo_url} /opt/phishing-app
+              cd /opt/phishing-app
+
+              pip3 install -r requirements.txt
+
+              cat <<ENV > /etc/phishing-app.env
+              DATABASE_URL=${local.database_url}
+              ENV
+              chmod 600 /etc/phishing-app.env
+
+              cat <<SERVICE > /etc/systemd/system/phishing-app.service
+              [Unit]
+              Description=Phishing Detector Flask App
+              After=network.target
+
+              [Service]
+              User=root
+              WorkingDirectory=/opt/phishing-app
+              EnvironmentFile=/etc/phishing-app.env
+              ExecStart=/usr/local/bin/gunicorn --bind 0.0.0.0:5000 --workers 2 --access-logfile /var/log/phishing-app.log --error-logfile /var/log/phishing-app.log app:app
+              Restart=always
+              RestartSec=3
+
+              [Install]
+              WantedBy=multi-user.target
+              SERVICE
+
+              systemctl daemon-reload
+              systemctl enable phishing-app
+              systemctl start phishing-app
+
+              cat <<CW > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json
+              {
+                "logs": {
+                  "logs_collected": {
+                    "files": {
+                      "collect_list": [
+                        {
+                          "file_path": "/var/log/phishing-app.log",
+                          "log_group_name": "${aws_cloudwatch_log_group.app_logs.name}",
+                          "log_stream_name": "{instance_id}"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+              CW
+
+              /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s -c file:/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json
+              EOF
+
+  tags = {
+    Name = "phishing-app-ec2-${count.index + 1}"
+  }
+}
+
+# 6. Application Load Balancer (ALB), Target Group ו-Listener
+resource "aws_lb" "app_alb" {
+  name               = "phishing-app-alb"
+  internal           = false
+  load_balancer_type = "application"
+  security_groups    = [aws_security_group.alb_sg.id]
+  subnets            = slice(data.aws_subnets.default.ids, 0, min(2, length(data.aws_subnets.default.ids)))
+}
+
+resource "aws_lb_target_group" "app_tg" {
+  name     = "phishing-app-tg"
+  port     = 5000
+  protocol = "HTTP"
+  vpc_id   = data.aws_vpc.default.id
+
+  health_check {
+    path                = "/"
+    protocol            = "HTTP"
+    matcher             = "200"
+    interval            = 30
+    timeout             = 5
+    healthy_threshold   = 2
+    unhealthy_threshold = 3
+  }
+}
+
+resource "aws_lb_target_group_attachment" "app_attach" {
+  count            = 2
+  target_group_arn = aws_lb_target_group.app_tg.arn
+  target_id        = aws_instance.app[count.index].id
+  port             = 5000
+}
+
+resource "aws_lb_listener" "http" {
+  load_balancer_arn = aws_lb.app_alb.arn
+  port              = 80
+  protocol          = "HTTP"
+
+  default_action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.app_tg.arn
+  }
+}

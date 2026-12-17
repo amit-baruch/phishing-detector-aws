@@ -1,0 +1,9 @@
+output "alb_url" {
+  description = "Application Load Balancer URL"
+  value       = "http://${aws_lb.app_alb.dns_name}"
+}
+
+output "ec2_instance_ids" {
+  description = "EC2 instance IDs"
+  value       = aws_instance.app[*].id
+}
