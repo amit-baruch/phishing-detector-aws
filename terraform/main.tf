@@ -52,7 +52,7 @@ resource "aws_security_group" "alb_sg" {
   }
 }
 
-# Allows inbound traffic on port 5000 (where Gunicorn/Flask listens) only from phishing-alb-sg, 
+# Allows inbound traffic on port 5000 (where Gunicorn/Flask listens) only from phishing-alb-sg,
 # preventing direct public access to the EC2 instances and ensuring traffic flows through the ALB
 resource "aws_security_group" "ec2_sg" {
   name        = "phishing-ec2-sg"
@@ -148,7 +148,7 @@ resource "aws_iam_role" "ec2_role" {
   })
 }
 
-# allows the CloudWatch Agent to ship logs and metrics to CloudWatch
+# Allows the CloudWatch Agent to ship logs and metrics (CWAgent) to CloudWatch
 resource "aws_iam_role_policy_attachment" "cloudwatch_agent" {
   role       = aws_iam_role.ec2_role.name
   policy_arn = "arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy"
@@ -209,7 +209,7 @@ resource "aws_instance" "app" {
 
               cat <<ENV > /etc/phishing-app.env
               DATABASE_URL=${local.database_url}
-              REDIS_HOST=${aws_elasticache_cluster.phishing_cache.cache_nodes[0].address}  
+              REDIS_HOST=${aws_elasticache_cluster.phishing_cache.cache_nodes[0].address}
               REDIS_PORT=6379
               ENV
               chmod 600 /etc/phishing-app.env
@@ -237,6 +237,36 @@ resource "aws_instance" "app" {
 
               cat <<CW > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json
               {
+                "agent": {
+                  "metrics_collection_interval": 60,
+                  "run_as_user": "root"
+                },
+                "metrics": {
+                  "namespace": "CWAgent",
+                  "append_dimensions": {
+                    "InstanceId": "$${aws:InstanceId}"
+                  },
+                  "metrics_collected": {
+                    "mem": {
+                      "measurement": [
+                        "mem_used_percent"
+                      ],
+                      "metrics_collection_interval": 60
+                    },
+                    "disk": {
+                      "measurement": [
+                        "used_percent"
+                      ],
+                      "metrics_collection_interval": 60,
+                      "resources": [
+                        "/"
+                      ],
+                      "ignore_file_system_types": [
+                        "sysfs", "devtmpfs", "tmpfs", "cgroup2", "proc"
+                      ]
+                    }
+                  }
+                },
                 "logs": {
                   "logs_collected": {
                     "files": {
@@ -262,7 +292,7 @@ resource "aws_instance" "app" {
 }
 
 # ----------------------------------------------------------
-# ------------- ABL, Target Group and Listener -------------
+# ------------- ALB, Target Group and Listener -------------
 
 
 resource "aws_lb" "app_alb" {
