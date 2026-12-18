@@ -146,9 +146,9 @@ To prevent alert fatigue, active SNS notifications are reserved for high-signal 
 | `phishing-detector-app-error-lines` | `PhishingDetector/App` / `AppErrorLines` | Metric filter threshold (`Sum`) | Captures application/DB errors (`psycopg2`, `OperationalError`, `ERROR`) in `/phishing-detector/app`. |
 | `phishing-detector-redis-fallback` | `PhishingDetector/App` / `RedisFallbackCount` | Metric filter threshold (`Sum`) | Detects silent degradation when requests fall back from Redis to PostgreSQL. |
 
-### 2. Intentionally Non-Alerting (Dashboard Context Only):**
-* **`RequestCount` anomaly** H
-* ** EC2 `CPUUtilization` anomaly** 
+### 2. Intentionally Non-Alerting (Dashboard Context Only):
+* **`RequestCount` anomaly** 
+* **EC2 `CPUUtilization` anomaly** 
 * **CloudWatch Agent Telemetry**
   * `mem_used_percent:` Tracks OS memory pressure.
   * `disk_used_percent:` Tracks disk and log partition exhaustion.

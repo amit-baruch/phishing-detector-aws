@@ -1,0 +1,9 @@
+# This file supplies concrete values for the variables declared in variables.tf
+
+aws_region            = "eu-north-1"
+repo_url              = "https://github.com/amit-baruch/phishing-detector-aws.git"
+db_host               = "phishing-detector-db.cn2kqgo28kwc.eu-north-1.rds.amazonaws.com"
+db_name               = "phishing_db"
+db_user               = "<DB_USER>"
+db_password           = "<DB_PASSWORD>"
+rds_security_group_id = "sg-0bc6239f911a58d1d"
