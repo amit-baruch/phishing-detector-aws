@@ -1,4 +1,4 @@
-# Email Phishing Detector — AWS High-Availability Deployment
+# Email Phishing Detector - AWS High-Availability Deployment
 
 A Flask-based **Email Phishing Detector** web application deployed on **AWS (`eu-north-1`)** using **Terraform**, paired with a **Gmail Add-on** client, **ElastiCache Redis** (Cache-Aside), and a full **CloudWatch Observability & Monitoring** framework.
 
@@ -27,17 +27,17 @@ Application Load Balancer (HTTP :80)
                                                             Metric Filters & Alarms
                                                                        │
                                                                        ▼
-                                                           SNS: phishing-monitoring-alerts
+                                                           SNS: phishing-detector-alerts
 ```
 
 ### Key Components
-* **Compute:** 2x `EC2` instances (Amazon Linux 2023) deployed across different Availability Zones behind an `Application Load Balancer`, running the **CloudWatch Agent (`CWAgent`)** for OS telemetry.
-* **Application Server:** Python Flask served via `gunicorn` as a `systemd` service (`phishing-app`).
+* **Compute:** 2x `EC2` instances (Amazon Linux 2023) deployed across different Availability Zones behind an ALB.
+* **Application Server:** Python Flask served.
 * **Cache:** **Amazon ElastiCache (Redis)** implementing a Cache-Aside pattern with graceful fallback to PostgreSQL when Redis is unavailable.
-* **Database:** Amazon RDS for PostgreSQL (`phishing-detector-db`, database name `phishing_db`), pre-provisioned to save deployment time.
-* **Observability:** Amazon CloudWatch Logs (`/phishing-detector/app`), custom Metric Filters (`PhishingDetector/App`), Anomaly Detection bands, focused SNS-backed CloudWatch Alarms (`phishing-monitoring-alerts`), and a unified 4-row dashboard (`phishing_detector_dashboard`).
-* **Client Integration:** Google Workspace **Gmail Add-on** (`Code.gs` / `appsscript.json`) for scanning opened emails directly from the Gmail sidebar.
-* **Access & IAM:** Dedicated IAM Role and Instance Profile attached to EC2 instances (no hardcoded AWS keys on instances). Administrative shell access is performed via **AWS Systems Manager (SSM) Session Manager** with SSH port `22` closed.
+* **Database:** Amazon RDS for PostgreSQL 
+* **Observability:** Amazon CloudWatch Logs, custom Metric Filters, Anomaly Detection bands, focused SNS-backed CloudWatch Alarms and a unified  dashboard.
+* **Client Integration:** Google Workspace **Gmail Add-on** for scanning opened emails directly from the Gmail sidebar.
+* **Access & IAM:** Dedicated IAM Role and Instance Profile attached to EC2 instances (no hardcoded AWS keys on instances). 
 
 ---
 
@@ -56,7 +56,7 @@ Application Load Balancer (HTTP :80)
 ### Gmail Add-on (Client Integration)
 A Google Workspace Add-on allows scanning opened emails directly from the Gmail sidebar by sending message metadata and content to the Flask backend behind the ALB:
 * **`appsscript.json`:** Manifest requesting scopes for reading email content and making external HTTP requests (`UrlFetchApp`).
-* **`Code.gs`:**
+* **`code.js`:**
   * Extracts the opened message's sender, subject, body, and attachments.
   * Sends a `POST` request to the configured `API_URL` (pointing to the active ALB / backend endpoint).
   * Parses the returned JSON payload (risk score and phishing indicators) and renders a structured results card in the Gmail sidebar.
@@ -85,18 +85,20 @@ python app.py
 ### Repository Structure
 ```text
 .
-├── app.py                     # Flask web application
-├── storage.py                 # Database initialization and PostgreSQL queries
-├── requirements.txt           # Python dependencies
-├── gmail-addon/               # Google Workspace Gmail Add-on (Code.gs, appsscript.json)
+├── app.py                          # Flask web application
+├── storage.py                      # Database initialization and PostgreSQL queries
+├── requirements.txt                # Python dependencies
+├── gmail-addon/                    # Google Workspace Gmail Add-on
+│   ├── appsscript.json             
+│   └── code.js
 ├── terraform/
-│   ├── provider.tf            # AWS provider configuration (eu-north-1)
-│   ├── variables.tf           # Input variables
-│   ├── main.tf                # ALB, EC2, Security Groups, IAM Role, CloudWatch Logs
-│   ├── outputs.tf             # ALB URL and EC2 instance IDs
+│   ├── provider.tf                 # AWS provider configuration 
+│   ├── variables.tf                # Input variables
+│   ├── main.tf                     # ALB, EC2, Security Groups, IAM Role, CloudWatch Logs
+│   ├── outputs.tf                  # ALB URL and EC2 instance IDs
 │   └── terraform.tfvars.example
 └── docs/
-    └── screenshots/           # Proof of deployment, monitoring, and HA
+    └── screenshots/                # Proof of deployment, monitoring, and HA
 ```
 
 ### Deploying with Terraform
@@ -134,15 +136,15 @@ python app.py
 
 ## Monitoring & Observability (`eu-north-1`)
 
-### 1. Alerting Strategy (SNS: `phishing-monitoring-alerts`)
+### 1. Alerting Strategy (SNS: `phishing-detector-alerts`)
 To prevent alert fatigue, active SNS notifications are reserved for high-signal availability, error, and fallback conditions:
 
 | Alarm Name | Source / Metric | Condition | Why It Is Active |
 | :--- | :--- | :--- | :--- |
-| `phishing-unhealthy-hosts` | `ApplicationELB` / `UnHealthyHostCount` | Static (`>= 1`, `Maximum`, `1m`) | Immediate loss of target health or redundancy. |
-| `phishing-alb-5xx-anomaly` | `ApplicationELB` / `HTTPCode_ELB_5XX_Count` | `ANOMALY_DETECTION_BAND` (width `2–3`, `Greater than the band`) | Catches unexpected spikes in load-balancer `5XX` errors. |
-| `phishing-app-error-lines` | `PhishingDetector/App` / `AppErrorLines` | Metric filter threshold (`Sum`) | Captures application/DB errors (`psycopg2`, `OperationalError`, `ERROR`) in `/phishing-detector/app`. |
-| `phishing-redis-fallback` | `PhishingDetector/App` / `RedisFallbackCount` | Metric filter threshold (`Sum`) | Detects silent degradation when requests fall back from Redis to PostgreSQL. |
+| `phishing-detector-unhealthy-hosts` | `ApplicationELB` / `UnHealthyHostCount` | Static (`>= 1`, `Maximum`, `1m`) | Immediate loss of target health or redundancy. |
+| `phishing-detector-alb-5xx-anomaly` | `ApplicationELB` / `HTTPCode_ELB_5XX_Count` | `ANOMALY_DETECTION_BAND` (width `2–3`, `Greater than the band`) | Catches unexpected spikes in load-balancer `5XX` errors. |
+| `phishing-detector-app-error-lines` | `PhishingDetector/App` / `AppErrorLines` | Metric filter threshold (`Sum`) | Captures application/DB errors (`psycopg2`, `OperationalError`, `ERROR`) in `/phishing-detector/app`. |
+| `phishing-detector-redis-fallback` | `PhishingDetector/App` / `RedisFallbackCount` | Metric filter threshold (`Sum`) | Detects silent degradation when requests fall back from Redis to PostgreSQL. |
 
 **Intentionally Non-Alerting (Dashboard Context Only):**
 * **`RequestCount` anomaly:** High noise during test/low-traffic windows; kept on the dashboard for context.
@@ -153,39 +155,20 @@ To prevent alert fatigue, active SNS notifications are reserved for high-signal 
 ### 2. Application Log Metric Filters (`/phishing-detector/app`)
 Namespace: **`PhishingDetector/App`** (requires at least one matching log sample in `eu-north-1` before appearing in the CloudWatch `Browse` metric picker).
 
-* **`RedisFallbackCount`** — Matches Redis-to-PostgreSQL fallback log entries (e.g., `falling back to PostgreSQL`, `Redis unavailable`).
-* **`RedisInvalidationFailures`** — Matches cache invalidation failures (e.g., `Failed to invalidate Redis cache`).
-* **`AppErrorLines`** — Matches `?psycopg2 ?OperationalError ?ERROR` log lines.
+* **`RedisFallbackCount`** - Matches Redis-to-PostgreSQL fallback log entries (e.g., `falling back to PostgreSQL`, `Redis unavailable`).
+* **`RedisInvalidationFailures`** - Matches cache invalidation failures (e.g., `Failed to invalidate Redis cache`).
+* **`AppErrorLines`** - Matches `?psycopg2 ?OperationalError ?ERROR` log lines.
   * *Alarm Description:* `Alerts when application error lines (psycopg2, OperationalError, or ERROR) in /phishing-detector/app exceed the configured threshold, indicating potential database connectivity, query, or runtime issues.`
 
 ### 3. CloudWatch Agent (`CWAgent`) Telemetry
-* **`mem_used_percent`** — Tracks OS memory pressure (critical for catching silent OOM conditions).
-* **`disk_used_percent`** — Tracks disk and log partition exhaustion.
+* **`mem_used_percent`** - Tracks OS memory pressure (critical for catching silent OOM conditions).
+* **`disk_used_percent`** - Tracks disk and log partition exhaustion.
 
 ### 4. Unified Dashboard: `phishing_detector_dashboard`
-Organized into **4 focused rows** (~10–12 widgets total) so each row answers one operational question without clutter:
+Organized all the needed information in one place
 
-* **Row 1 — Health & Edge:**
-  * *Alarm status (`Monitoring Alarms`):* The 4 core SNS-backed alarms.
-  * *Number (`Unhealthy Hosts`):* `UnHealthyHostCount` (`Maximum`, `1m`).
-  * *Line (`Traffic & 5XX`):* `RequestCount` (`Sum`) paired with `HTTPCode_ELB_5XX_Count` (`Sum` + `ANOMALY_DETECTION_BAND`).
-  * *Line (`TargetResponseTime`):* Average and `p95` latency for `phishing-app-tg`.
-* **Row 2 — Compute:**
-  * *Line (`EC2 CPUUtilization`):* Both application instances (`5m`).
-  * *Line (`Memory & Disk – CWAgent`):* `mem_used_percent` and `disk_used_percent`.
-* **Row 3 — Cache & Database:**
-  * *Number / Gauge (`Redis Hit Ratio %`):* Metric math `(CacheHits / (CacheHits + CacheMisses)) * 100`.
-  * *Line (`Redis Activity`):* `CacheHits`, `CacheMisses`, and `Evictions`.
-  * *Line (`RDS PostgreSQL`):* `DatabaseConnections`, `ReadLatency`, and `WriteLatency` for `phishing-detector-db`.
-* **Row 4 — App Signals & Triage:**
-  * *Line (`App Metric Filters`):* `RedisFallbackCount`, `AppErrorLines`, and `RedisInvalidationFailures` from `PhishingDetector/App`.
-  * *Logs Insights (`Top Errors by Instance`):*
-    ```text
-    fields @timestamp, @logStream, @message
-    | filter @message like /ERROR|OperationalError|psycopg2|falling back to PostgreSQL|Failed to invalidate/
-    | stats count(*) as err_count by @logStream
-    | sort err_count desc
-    ```
+### 5.Future Enhancement: ElastiCache (Redis) Observability
+Redis / ElastiCache metrics and alarms are not included in the current dashboard.
 
 ---
 
@@ -201,42 +184,24 @@ Organized into **4 focused rows** (~10–12 widgets total) so each row answers o
 
 ---
 
-## Troubleshooting Highlights (Lessons Learned)
-
-During deployment and monitoring setup, several real-world issues were diagnosed and resolved:
-
-1. **IAM Deployment Permissions:**
-   * *Issue:* `terraform plan` failed with `UnauthorizedOperation` / missing permissions (`AmazonEC2FullAccess` was unavailable in the account).
-   * *Resolution:* Created a scoped custom inline IAM policy for Terraform covering only the required `ec2`, `elasticloadbalancing`, `iam`, and `logs` actions.
-2. **Broken Python Dependency in `user_data`:**
-   * *Issue:* EC2 instances remained `Unhealthy` in the Target Group; `/var/log/cloud-init-output.log` showed `pip3 install` failed on `ERROR: No matching distribution found for click==8.5.1`, halting the bootstrap script.
-   * *Resolution:* Updated `requirements.txt` in the repository and replaced the EC2 instances using `terraform apply -replace=...`.
-3. **RDS Database Name Mismatch:**
-   * *Issue:* `gunicorn` started but returned HTTP `500` on health checks due to `psycopg2.OperationalError` (`database "phishing-db" does not exist`).
-   * *Resolution:* Verified the actual database name in RDS was `phishing_db` (underscore instead of hyphen), updated `terraform.tfvars`, and re-provisioned the EC2 instances.
-4. **AWS Console SCP Restriction on VPC Lattice:**
-   * *Issue:* Viewing Target Groups in the Console triggered an `AccessDeniedException` on `vpc-lattice:ListTargetGroups` due to an organization-level Service Control Policy (SCP).
-   * *Resolution:* Validated health, availability, and failover directly via `EC2 -> Instances` and `CloudWatch` (`ApplicationELB` metrics and `/phishing-detector/app` logs).
-5. **CloudWatch Console Quirks (`ad1`/`m1` & Missing Namespace):**
-   * *Issue:* Reusing the alarm wizard left stale `ad1` / `m1` expression errors, and `PhishingDetector/App` did not appear in the `Browse` metric picker.
-   * *Resolution:* Started new alarms in a fresh tab (or directly from **Metrics → Create alarm**), verified region `eu-north-1`, and emitted/tested matching log lines so CloudWatch published initial datapoints for the custom namespace.
-
----
-
 ## Screenshots
 
-* `docs/screenshots/app_home.png` — Web UI served via the ALB URL
-* `docs/screenshots/scan_result.png` — Email scan result and risk scoring
-* `docs/screenshots/ec2_instances.png` — Two running EC2 instances in separate AZs
-* `docs/screenshots/rds_sg.png` — RDS status and inbound Security Group rules
-* `docs/screenshots/cloudwatch_logs.png` — `/phishing-detector/app` log streams
-* `docs/screenshots/cloudwatch_metrics.png` — ALB, EC2, Redis, RDS & App Metric Filter widgets (`phishing_detector_dashboard`)
+See in docs/screenshots/
+
+* `app_home.png` - Web UI served via the ALB URL
+* `scan_result.png` - Email scan result and risk scoring
+* `addon_result.png` - Gmail addon scan result
+* `ec2_instances.png` - Two running EC2 instances in separate AZs
+* `rds_1.png & rds_2.png` - RDS status and inbound Security Group rules
+* `docs/screenshots/cloudwatch_logs.png` - `/phishing-detector/app` log streams
+* `docs/screenshots/example_log_stream.png` - one of cloudwatch's log streams
+* `docs/screenshots/dashboard.png` - Phishing detector dashboard
 
 ---
 
 ## Cost Management & Cleanup
 
-To stay well within the **$100 budget**, small/inexpensive instance types were used. When you are done demonstrating or testing the environment, destroy all Terraform-managed resources:
+When you are done demonstrating or testing the environment, destroy all Terraform-managed resources:
 
 ```powershell
 cd terraform
