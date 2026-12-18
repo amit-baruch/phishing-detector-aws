@@ -1,25 +1,76 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from datetime import datetime, timezone
 
 import psycopg2
+import redis
+
+logger = logging.getLogger("phishing-app.storage")
+
+CACHE_KEY_PREFIX = "phishing:scans:limit:"
+CACHE_TTL_SECONDS = int(os.getenv("REDIS_TTL_SECONDS", "60"))
 
 
 def _get_postgres_connection():
-    '''Establishes and returns a connection to the PostgreSQL database'''
-
+    """Establishes and returns a connection to the PostgreSQL database."""
     db_url = os.getenv("DATABASE_URL", "").strip()
-    # If DATABASE_URL is not set, raise an error to indicate that the PostgreSQL backend cannot be used.
     if not db_url:
         raise RuntimeError("DATABASE_URL environment variable is not set for PostgreSQL backend.")
     return psycopg2.connect(db_url)
 
 
-def init_db() -> None:
-    '''Initializes the PostgreSQL database by creating the scan_history table if it does not exist.'''
+def _get_redis_client() -> redis.Redis | None:
+    """Returns a Redis client if configured, or None to fall back to PostgreSQL."""
+    redis_url = os.getenv("REDIS_URL", "").strip()
+    redis_host = os.getenv("REDIS_HOST", "").strip()
+    redis_port = int(os.getenv("REDIS_PORT", "6379"))
 
+    if not redis_url and not redis_host:
+        return None
+
+    try:
+        if redis_url:
+            client = redis.Redis.from_url(
+                redis_url,
+                decode_responses=True,
+                socket_connect_timeout=2,
+                socket_timeout=2,
+            )
+        else:
+            client = redis.Redis(
+                host=redis_host,
+                port=redis_port,
+                decode_responses=True,
+                socket_connect_timeout=2,
+                socket_timeout=2,
+            )
+        client.ping()
+        return client
+    except redis.RedisError as exc:
+        logger.warning("Redis unavailable, falling back to PostgreSQL: %s", exc)
+        return None
+
+
+def _invalidate_scans_cache() -> None:
+    """Deletes cached scan list entries after a new scan is saved."""
+    client = _get_redis_client()
+    if not client:
+        return
+
+    try:
+        keys = list(client.scan_iter(match=f"{CACHE_KEY_PREFIX}*"))
+        if keys:
+            client.delete(*keys)
+            logger.info("Invalidated %d Redis cache key(s).", len(keys))
+    except redis.RedisError as exc:
+        logger.warning("Failed to invalidate Redis cache: %s", exc)
+
+
+def init_db() -> None:
+    """Initializes the PostgreSQL database by creating the scan_history table if it does not exist."""
     with _get_postgres_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -41,8 +92,7 @@ def init_db() -> None:
 
 
 def save_scan(source_name: str, result: dict) -> int:
-    '''Saves the scan result to the PostgreSQL database and returns the inserted record ID.'''
-
+    """Saves the scan result to the PostgreSQL database, invalidates cache, and returns the ID."""
     init_db()
 
     timestamp_utc = datetime.now(timezone.utc).isoformat()
@@ -83,11 +133,25 @@ def save_scan(source_name: str, result: dict) -> int:
             )
             inserted_id = cur.fetchone()[0]
         conn.commit()
+
+    _invalidate_scans_cache()
     return int(inserted_id)
 
 
 def list_scans(limit: int = 20) -> list[dict]:
-    '''Retrieves the most recent scan records from the PostgreSQL database, limited by the specified number.'''
+    """Retrieves recent scan records using Redis cache-aside with PostgreSQL fallback."""
+    cache_key = f"{CACHE_KEY_PREFIX}{limit}"
+    client = _get_redis_client()
+
+    if client:
+        try:
+            cached = client.get(cache_key)
+            if cached is not None:
+                logger.info("Cache HIT for key '%s'", cache_key)
+                return json.loads(cached)
+            logger.info("Cache MISS for key '%s'", cache_key)
+        except (redis.RedisError, json.JSONDecodeError) as exc:
+            logger.warning("Redis read failed for '%s': %s", cache_key, exc)
 
     init_db()
 
@@ -127,7 +191,6 @@ def list_scans(limit: int = 20) -> list[dict]:
             findings_json,
         ) = row
 
-        # if findings_json is not valid JSON, default to an empty list
         try:
             findings = json.loads(findings_json)
         except json.JSONDecodeError:
@@ -146,4 +209,11 @@ def list_scans(limit: int = 20) -> list[dict]:
                 "findings": findings,
             }
         )
+
+    if client:
+        try:
+            client.setex(cache_key, CACHE_TTL_SECONDS, json.dumps(records, ensure_ascii=False))
+        except redis.RedisError as exc:
+            logger.warning("Redis write failed for '%s': %s", cache_key, exc)
+
     return records
