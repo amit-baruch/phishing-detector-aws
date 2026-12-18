@@ -86,7 +86,9 @@ resource "aws_security_group_rule" "rds_from_ec2" {
   description              = "Allow PostgreSQL from EC2 instances only"
 }
 
-#---------------------------------------------------------------------------------------------------------------------------------------
+# ----------------------------------------------------------
+# ------------ Redis and elasticache -----------------------
+
 resource "aws_security_group" "redis_sg" {
   name        = "phishing-redis-sg"
   description = "Allow Redis traffic from EC2 instances only"
@@ -122,7 +124,8 @@ resource "aws_elasticache_cluster" "phishing_cache" {
   subnet_group_name  = aws_elasticache_subnet_group.redis_subnets.name
   security_group_ids = [aws_security_group.redis_sg.id]
 }
-#---------------------------------------------------------------------------------------------------------------------------------------
+
+# ----------------------------------------------------------
 
 # ---------------------------------------------------------
 # -------------- IAM Role and Instance Profile ------------

@@ -46,11 +46,11 @@ function getVerdictDisplay(verdict) {
 
   switch (normalized) {
     case "BENIGN":
-      return "✅ תקין — לא זוהה פישינג (BENIGN)";
+      return "✅ תקין - לא זוהה פישינג (BENIGN)";
     case "SUSPICIOUS":
-      return "🟡 חשוד — מומלץ לבדוק בזהירות (SUSPICIOUS)";
+      return "🟡 חשוד - מומלץ לבדוק בזהירות (SUSPICIOUS)";
     case "PHISHING":
-      return "🚨 פישינג — חשד גבוה מאוד (PHISHING)";
+      return "🚨 פישינג - חשד גבוה מאוד (PHISHING)";
     default:
       return "ℹ️ סטטוס לא ידוע (" + normalized + ")";
   }
