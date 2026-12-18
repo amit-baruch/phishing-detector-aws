@@ -86,6 +86,44 @@ resource "aws_security_group_rule" "rds_from_ec2" {
   description              = "Allow PostgreSQL from EC2 instances only"
 }
 
+#---------------------------------------------------------------------------------------------------------------------------------------
+resource "aws_security_group" "redis_sg" {
+  name        = "phishing-redis-sg"
+  description = "Allow Redis traffic from EC2 instances only"
+  vpc_id      = data.aws_vpc.default.id
+
+  ingress {
+    description     = "Redis from EC2 SG"
+    from_port       = 6379
+    to_port         = 6379
+    protocol        = "tcp"
+    security_groups = [aws_security_group.ec2_sg.id]
+  }
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+
+resource "aws_elasticache_subnet_group" "redis_subnets" {
+  name       = "phishing-redis-subnets"
+  subnet_ids = data.aws_subnets.default.ids
+}
+
+resource "aws_elasticache_cluster" "phishing_cache" {
+  cluster_id         = "phishing-detector-cache"
+  engine             = "redis"
+  node_type          = "cache.t3.micro"
+  num_cache_nodes    = 1
+  port               = 6379
+  subnet_group_name  = aws_elasticache_subnet_group.redis_subnets.name
+  security_group_ids = [aws_security_group.redis_sg.id]
+}
+#---------------------------------------------------------------------------------------------------------------------------------------
+
 # ---------------------------------------------------------
 # -------------- IAM Role and Instance Profile ------------
 
@@ -143,6 +181,7 @@ locals {
   database_url = "postgresql://${var.db_user}:${var.db_password}@${var.db_host}:5432/${var.db_name}"
 }
 
+# Provisions two t3.micro instances distributed across subnets
 resource "aws_instance" "app" {
   count                       = 2
   ami                         = data.aws_ami.al2023.id
@@ -167,6 +206,8 @@ resource "aws_instance" "app" {
 
               cat <<ENV > /etc/phishing-app.env
               DATABASE_URL=${local.database_url}
+              REDIS_HOST=${aws_elasticache_cluster.phishing_cache.cache_nodes[0].address}  
+              REDIS_PORT=6379
               ENV
               chmod 600 /etc/phishing-app.env
 
@@ -217,7 +258,10 @@ resource "aws_instance" "app" {
   }
 }
 
-# 6. Application Load Balancer (ALB), Target Group ו-Listener
+# ----------------------------------------------------------
+# ------------- ABL, Target Group and Listener -------------
+
+
 resource "aws_lb" "app_alb" {
   name               = "phishing-app-alb"
   internal           = false
