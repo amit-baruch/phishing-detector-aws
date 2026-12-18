@@ -146,13 +146,15 @@ To prevent alert fatigue, active SNS notifications are reserved for high-signal 
 | `phishing-detector-app-error-lines` | `PhishingDetector/App` / `AppErrorLines` | Metric filter threshold (`Sum`) | Captures application/DB errors (`psycopg2`, `OperationalError`, `ERROR`) in `/phishing-detector/app`. |
 | `phishing-detector-redis-fallback` | `PhishingDetector/App` / `RedisFallbackCount` | Metric filter threshold (`Sum`) | Detects silent degradation when requests fall back from Redis to PostgreSQL. |
 
-**Intentionally Non-Alerting (Dashboard Context Only):**
-* **`RequestCount` anomaly:** High noise during test/low-traffic windows; kept on the dashboard for context.
-* **`CacheMisses` anomaly:** Frequently triggers after restarts, deployments, or TTL changes; reviewed alongside hit/eviction charts instead of paging.
-* **Per-instance EC2 `CPUUtilization` anomaly:** Short bursts on small instances are better reviewed alongside `CWAgent` memory/disk trends.
-* **`RedisInvalidationFailures`:** Tracked as a metric filter/widget first; promote to an SNS alarm only if write volume and log stability warrant it.
+### 2. Intentionally Non-Alerting (Dashboard Context Only):**
+* **`RequestCount` anomaly** H
+* ** EC2 `CPUUtilization` anomaly** 
+* **CloudWatch Agent Telemetry**
+  * `mem_used_percent:` Tracks OS memory pressure.
+  * `disk_used_percent:` Tracks disk and log partition exhaustion.
+*Future Enhancement:* Redis / ElastiCache metrics and alarms are not included in the current dashboard.
 
-### 2. Application Log Metric Filters (`/phishing-detector/app`)
+### 3. Application Log Metric Filters (`/phishing-detector/app`)
 Namespace: **`PhishingDetector/App`** (requires at least one matching log sample in `eu-north-1` before appearing in the CloudWatch `Browse` metric picker).
 
 * **`RedisFallbackCount`** - Matches Redis-to-PostgreSQL fallback log entries (e.g., `falling back to PostgreSQL`, `Redis unavailable`).
@@ -160,15 +162,9 @@ Namespace: **`PhishingDetector/App`** (requires at least one matching log sample
 * **`AppErrorLines`** - Matches `?psycopg2 ?OperationalError ?ERROR` log lines.
   * *Alarm Description:* `Alerts when application error lines (psycopg2, OperationalError, or ERROR) in /phishing-detector/app exceed the configured threshold, indicating potential database connectivity, query, or runtime issues.`
 
-### 3. CloudWatch Agent (`CWAgent`) Telemetry
-* **`mem_used_percent`** - Tracks OS memory pressure (critical for catching silent OOM conditions).
-* **`disk_used_percent`** - Tracks disk and log partition exhaustion.
 
 ### 4. Unified Dashboard: `phishing_detector_dashboard`
 Organized all the needed information in one place
-
-### 5.Future Enhancement: ElastiCache (Redis) Observability
-Redis / ElastiCache metrics and alarms are not included in the current dashboard.
 
 ---
 
@@ -179,7 +175,7 @@ Redis / ElastiCache metrics and alarms are not included in the current dashboard
 3. **IAM Role on EC2:** Instances use an IAM Role and Instance Profile for CloudWatch Logs, CWAgent, and SSM access instead of storing long-lived AWS credentials on disk.
 4. **High Availability & Graceful Degradation:** Running two EC2 instances across distinct Availability Zones ensures failover if one instance stops, and Redis cache-aside failures fall back cleanly to PostgreSQL.
 5. **Known Limitations & Future Improvements:**
-   * **HTTPS (TLS):** Traffic is currently served over HTTP (port `80`) because AWS Certificate Manager (ACM) requires a custom domain name (not an `elb.amazonaws.com` hostname). With a custom domain, an ACM certificate and port `443` listener can be added in minutes.
+   * **HTTPS (TLS):** Traffic is currently served over HTTP (port `80`) because AWS Certificate Manager (ACM) requires a custom domain name. With a custom domain, an ACM certificate and port `443` listener can be added.
    * **Secrets Management:** Database credentials are currently injected into `/etc/phishing-app.env` (`chmod 600`, `root:root`) via `user_data`. In a production environment, credentials should be fetched at runtime from **AWS Secrets Manager** or **SSM Parameter Store**.
 
 ---
